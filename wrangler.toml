@@ -5,5 +5,5 @@ pages_build_output_dir = "./dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "drawday-events"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "360a0721-8fb2-4cfa-917a-162c8e247442"
 migrations_dir = "migrations"
