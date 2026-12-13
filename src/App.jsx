@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import './styles.css'
 
 const ROTATION = [
-  { id: 'armament-1', name: 'Armament Competition', round: 1, startOffset: 0 },
-  { id: 'officer-1', name: 'Officer Project', round: 1, startOffset: 2 },
-  { id: 'armament-2', name: 'Armament Competition', round: 2, startOffset: 4 },
-  { id: 'officer-2', name: 'Officer Project', round: 2, startOffset: 6 },
+  { id: 'armament-1', name: 'Armament Competition', round: 1, startOffset: 0, image: 'https://got-global-wiki.s3.us-west-1.amazonaws.com/wp-content/uploads/2026/02/activity_icon_2400008_transparent_128.png' },
+  { id: 'officer-1', name: 'Officer Project', round: 1, startOffset: 2, image: 'https://got-global-wiki.s3.us-west-1.amazonaws.com/wp-content/uploads/2026/01/Adobe-Express-file.png' },
+  { id: 'armament-2', name: 'Armament Competition', round: 2, startOffset: 4, image: 'https://got-global-wiki.s3.us-west-1.amazonaws.com/wp-content/uploads/2026/02/activity_icon_2400008_transparent_128.png' },
+  { id: 'officer-2', name: 'Officer Project', round: 2, startOffset: 6, image: 'https://got-global-wiki.s3.us-west-1.amazonaws.com/wp-content/uploads/2026/01/Adobe-Express-file.png' },
 ]
 const ANCHOR = Date.UTC(2026, 11, 7)
 const DAY = 86400000
@@ -144,7 +144,7 @@ export default function App() {
 
     <Panel className="now-panel"><div><p className="eyebrow">NOW LIVE</p><h2>{currentLabel}</h2>{cycle.current && <p className="subline">Ends {fmt(cycle.current.end)} <b>•</b> Day {cycle.dayInCycle + 1} of 14 in this cycle</p>}{cycle.isGap && <p className="subline">Events return Monday 00:00 UTC — Armament Competition 1</p>}</div><div className="up-next"><p className="eyebrow">UP NEXT</p><strong>{nextLabel}</strong></div></Panel>
 
-    <Panel className="rotation-panel"><div className="panel-heading"><div><p className="eyebrow">THE SCHEDULE</p><h2>Rotation <span>—</span> This Cycle</h2><p className="subline">Cycle starts {fmt(cycle.cycleStart)} <b>•</b> All times UTC 00:00 <b>•</b> Each event runs 2 days</p></div><span className="cycle-stamp">CYCLE {String(cycle.cycleIndex + 1).padStart(2, '0')}</span></div><div className="rotation-grid">{cycle.events.map((event, index) => { const live = cycle.current?.id === event.id; const past = now >= event.end; return <div key={event.id} className={`rotation-item ${live ? 'is-live' : ''}`}><span className="rotation-index">0{index + 1}</span><div><strong>{event.name} {event.round}</strong><small>{fmt(event.start)} → {fmt(event.end)}</small></div><span className={`event-state ${live ? 'live' : past ? 'done' : 'upcoming'}`}>{live ? '● LIVE' : past ? 'DONE' : 'UP NEXT'}</span></div>})}<div className="rotation-item gap-item"><span className="rotation-index">05</span><div><strong>Gap Week</strong><small>{fmt(cycle.cycleStart + 8 * DAY)} → {fmt(cycle.cycleStart + 14 * DAY)} <b>•</b> No events until next cycle</small></div><span className="event-state upcoming">REST</span></div></div></Panel>
+    <Panel className="rotation-panel"><div className="panel-heading"><div><p className="eyebrow">THE SCHEDULE</p><h2>Rotation <span>—</span> This Cycle</h2><p className="subline">Cycle starts {fmt(cycle.cycleStart)} <b>•</b> All times UTC 00:00 <b>•</b> Each event runs 2 days</p></div><span className="cycle-stamp">CYCLE {String(cycle.cycleIndex + 1).padStart(2, '0')}</span></div><div className="rotation-grid">{cycle.events.map((event, index) => { const live = cycle.current?.id === event.id; const past = now >= event.end; return <div key={event.id} className={`rotation-item ${live ? 'is-live' : ''}`}><img className="rotation-art" src={event.image} alt="" loading="lazy"/><div><strong>{event.name} {event.round}</strong><small>{fmt(event.start)} → {fmt(event.end)}</small></div><span className={`event-state ${live ? 'live' : past ? 'done' : 'upcoming'}`}>{live ? '● LIVE' : past ? 'DONE' : 'UP NEXT'}</span></div>})}<div className="rotation-item gap-item"><span className="rotation-index">05</span><div><strong>Gap Week</strong><small>{fmt(cycle.cycleStart + 8 * DAY)} → {fmt(cycle.cycleStart + 14 * DAY)} <b>•</b> No events until next cycle</small></div><span className="event-state upcoming">REST</span></div></div></Panel>
 
     <Panel className="signup-panel"><div className="panel-heading signup-heading"><div><p className="eyebrow">JOIN THIS CYCLE</p><h2>Sign Up</h2><p className="subline">Search the Kingdom 167 roster. Your sign-up is tied to your permanent governor ID.</p></div><div className="signup-count"><strong>{signups.length}</strong><span>REGISTERED</span></div></div>
       <form className="signup-form player-search-form" onSubmit={signup}><label className="sr-only" htmlFor="player-search">Search Kingdom 167 players</label><input id="player-search" value={playerQuery} onChange={(e) => { setPlayerQuery(e.target.value); setSelectedPlayer(null) }} placeholder="Search player name or governor ID…" autoComplete="off"/><button type="submit" className="gold-button" disabled={busy || !selectedPlayer}>{busy ? 'Saving…' : 'Sign Up'} <span>↗</span></button></form>
@@ -165,5 +165,6 @@ export default function App() {
     <footer className="site-footer"><span className="wordmark"><span className="sigil">✦</span>KINGDOM <b>167</b></span><span>ALL TIMES UTC <i>•</i> ONE SIGN-UP PER CYCLE</span><span>GOOD LUCK <b>✦</b></span></footer>
   </main>
 }
+
 
 
