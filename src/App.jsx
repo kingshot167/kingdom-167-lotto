@@ -27,6 +27,8 @@ async function request(path, options) {
   return data
 }
 function Panel({ children, className = '' }) { return <section className={`panel ${className}`}>{children}</section> }
+function removalStorageKey(governorId) { return 'kingdom167:signup-removal:' + governorId }
+function savedRemovalToken(governorId) { try { return localStorage.getItem(removalStorageKey(governorId)) || '' } catch { return '' } }
 function Avatar({ person, className = '' }) {
   const name = person.ign || person.name || '?'
   const [imageFailed, setImageFailed] = useState(false)
@@ -55,6 +57,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmRedraw, setConfirmRedraw] = useState(false)
+  const [adminRemovalTarget, setAdminRemovalTarget] = useState(null)
+  const [adminPasscode, setAdminPasscode] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -115,20 +119,40 @@ export default function App() {
   async function signup(e) {
     e.preventDefault()
     if (!selectedPlayer) return
+    const removalToken = crypto.randomUUID()
     setBusy(true); setError(''); setNotice('')
     try {
-      await request('/api/lotto/signup', { method: 'POST', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: selectedPlayer.governorId }) })
-      setNotice(`${selectedPlayer.name} is signed up for this cycle.`)
+      await request('/api/lotto/signup', { method: 'POST', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: selectedPlayer.governorId, removalToken }) })
+      let tokenSaved = true
+      try { localStorage.setItem(removalStorageKey(selectedPlayer.governorId), removalToken) } catch { tokenSaved = false }
+      setNotice(tokenSaved
+        ? `${selectedPlayer.name} is signed up. This browser can remove this entry.`
+        : `${selectedPlayer.name} is signed up. Use the organizer passcode to remove it.`)
       setSelectedPlayer(null); setPlayerQuery(''); setPlayerResults([]); setRefreshKey((key) => key + 1)
     } catch (e2) { setError(e2.message) }
     finally { setBusy(false) }
   }
-  async function remove(person) {
+  async function removeOwn(person) {
+    const removalToken = savedRemovalToken(person.governorId)
+    if (!removalToken) { setError('This browser did not add that entry. Use organizer removal instead.'); return }
     setBusy(true); setError('')
     try {
-      await request('/api/lotto/signup', { method: 'DELETE', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: person.governorId }) })
+      await request('/api/lotto/signup', { method: 'DELETE', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: person.governorId, removalToken }) })
+      localStorage.removeItem(removalStorageKey(person.governorId))
       setNotice(`${person.ign} was removed from sign-ups.`); setRefreshKey((key) => key + 1)
     } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+  async function removeAsOrganizer(e) {
+    e.preventDefault()
+    if (!adminRemovalTarget || !adminPasscode) return
+    setBusy(true); setError('')
+    try {
+      await request('/api/lotto/signup', { method: 'DELETE', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: adminRemovalTarget.governorId, adminPasscode }) })
+      try { localStorage.removeItem(removalStorageKey(adminRemovalTarget.governorId)) } catch {}
+      setNotice(`${adminRemovalTarget.ign} was removed by an organizer.`)
+      setAdminRemovalTarget(null); setAdminPasscode(''); setRefreshKey((key) => key + 1)
+    } catch (e2) { setError(e2.message) }
     finally { setBusy(false) }
   }
   async function draw() {
@@ -157,7 +181,7 @@ export default function App() {
       {playerQuery.trim().length >= 2 && !selectedPlayer && <div className="player-results" role="listbox" aria-label="Player search results">{playerResults.map((player) => <button type="button" key={player.governorId} className="player-result" onClick={() => { setSelectedPlayer(player); setPlayerQuery(player.name); setPlayerResults([]) }}><Avatar person={player}/><span className="player-result-info"><strong>{player.name}</strong><small>ID {player.governorId}</small></span><span className="alliance-tag">{player.alliance || 'No alliance'}</span><span className="select-player">SELECT</span></button>)}{searching && <div className="search-status">Searching the Kingdom 167 roster…</div>}{!searching && !playerResults.length && <div className="search-status">No matching player found yet. {directory?.refreshing ? 'The roster is still loading.' : 'Check the spelling or governor ID.'}</div>}</div>}
       {selectedPlayer && <div className="selected-player"><Avatar person={selectedPlayer}/><span className="selected-player-info"><strong>{selectedPlayer.name}</strong><small>Governor ID {selectedPlayer.governorId}</small></span><span className="alliance-tag">{selectedPlayer.alliance || 'No alliance'}</span><button type="button" onClick={() => { setSelectedPlayer(null); setPlayerQuery('') }} aria-label="Clear selected player">×</button></div>}
       <div className={`directory-status ${directory?.complete ? 'directory-complete' : ''}`}><span className={`directory-dot ${directory?.refreshing ? 'directory-pulsing' : ''}`}/>{directoryText}</div>
-      <div className="roster-heading"><span>SIGNED UP</span><span>{loaded ? signups.length : '—'} {signups.length === 1 ? 'PERSON' : 'PEOPLE'}</span></div>{!loaded ? <div className="roster-empty">Loading this cycle’s sign-ups…</div> : signups.length === 0 ? <div className="roster-empty">No sign-ups yet. Search for a player to add them to this cycle.</div> : <ul className="roster">{signups.map((person, index) => <li key={person.governorId}><span className="roster-number">{String(index + 1).padStart(2, '0')}</span><Avatar person={person}/><span className="roster-player"><strong>{person.ign}</strong><small>ID {person.governorId}</small></span><span className="alliance-tag">{person.alliance}</span><button type="button" onClick={() => remove(person)} disabled={busy} aria-label={`Remove ${person.ign}`}>Remove <span>×</span></button></li>)}</ul>}</Panel>
+      <div className="roster-heading"><span>SIGNED UP</span><span>{loaded ? signups.length : '—'} {signups.length === 1 ? 'PERSON' : 'PEOPLE'}</span></div>{!loaded ? <div className="roster-empty">Loading this cycle’s sign-ups…</div> : signups.length === 0 ? <div className="roster-empty">No sign-ups yet. Search for a player to add them to this cycle.</div> : <ul className="roster">{signups.map((person, index) => <li key={person.governorId}><span className="roster-number">{String(index + 1).padStart(2, '0')}</span><Avatar person={person}/><span className="roster-player"><strong>{person.ign}</strong><small>ID {person.governorId}</small></span><span className="alliance-tag">{person.alliance}</span>{savedRemovalToken(person.governorId) && <button type="button" className="entry-remove-self" onClick={() => removeOwn(person)} disabled={busy} aria-label={`Remove ${person.ign} added from this browser`}>Remove <span>×</span></button>}<button type="button" className="entry-remove-admin" onClick={() => { setAdminRemovalTarget(person); setAdminPasscode('') }} disabled={busy} aria-label={`Organizer remove ${person.ign}`}>Organizer</button></li>)}</ul>}</Panel>
 
     <Panel className="lotto-panel"><div className="panel-heading"><div><p className="eyebrow">THE DRAW</p><h2>Lotto <span>—</span> Next Cycle</h2></div><div className="draw-seal"><span>✦</span><small>RANDOM<br/>DRAW</small></div></div><p className="lotto-description">At the end of Officer 2, randomly picks <strong>10 people for each of the 4 events</strong> in the next 2-week round. If picked for an event, you sit out the next <strong>2 events.</strong></p><p className="lotto-summary">Next draw: cycle starting <strong>{fmt(ANCHOR + targetCycle * CYCLE_DAYS * DAY)}</strong> <span>•</span> Pool: <strong>{signups.length} signed up</strong>{onCooldown.length > 0 && <> <span>•</span> <strong>{onCooldown.length} on cooldown</strong> for first event</>}</p>{onCooldown.length > 0 && <p className="cooldown-note">On cooldown for first event: {onCooldown.map((person) => `${person.ign} (${nextSeq - lastSeq(person.governorId)} events ago`).join(' · ')}</p>}
       {!canDraw && !draws && <div className="unlock-note"><span className="lock-icon">◷</span><span>Lotto unlocks at the end of Officer 2 — {fmt(cycle.events[3].end)}. Sign-ups stay open until then.</span><b>LOCKED</b></div>}
@@ -168,9 +192,14 @@ export default function App() {
       {draws && <div className="draw-grid">{draws.draws.map((draw, index) => <div className="draw-card" key={draw.eventId}><div className="draw-card-heading"><span className="rotation-index">0{index + 1}</span><strong>{draw.eventLabel}</strong><small>{draw.picks.length}/10</small></div>{draw.picks.length ? <ol>{draw.picks.map((person) => <li key={person.governorId}><Avatar person={person}/><span>{person.ign}</span><small>{person.alliance}</small>{person.failsafe && <em>FAILSAFE</em>}</li>)}</ol> : <p className="draw-none">No names in pool</p>}</div>)}</div>}
       {currentDraws && <div className="previous-draw"><p className="eyebrow">PICKED FOR THIS CYCLE</p><div className="previous-grid">{currentDraws.draws.map((draw) => <div key={draw.eventId}><strong>{draw.eventLabel}</strong><span>{draw.picks.map((person) => person.ign).join(' · ') || '—'}</span></div>)}</div></div>}
     </Panel>
+    {adminRemovalTarget && <div className="admin-dialog-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) { setAdminRemovalTarget(null); setAdminPasscode('') } }}><section className="admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-remove-title"><div className="admin-dialog-head"><div><p className="eyebrow">ORGANIZER ACTION</p><h2 id="admin-remove-title">Remove {adminRemovalTarget.ign}?</h2></div><button type="button" onClick={() => { setAdminRemovalTarget(null); setAdminPasscode('') }} disabled={busy} aria-label="Close">×</button></div><p>Enter the organizer passcode to remove this player from the cycle.</p><form onSubmit={removeAsOrganizer}><label htmlFor="admin-passcode">Organizer passcode</label><input id="admin-passcode" type="password" autoComplete="current-password" autoFocus value={adminPasscode} onChange={(e) => setAdminPasscode(e.target.value)} /><div className="admin-dialog-actions"><button type="button" className="cancel-button" onClick={() => { setAdminRemovalTarget(null); setAdminPasscode('') }} disabled={busy}>Cancel</button><button type="submit" className="gold-button" disabled={busy || !adminPasscode}>{busy ? 'Removing…' : 'Remove player'}</button></div></form></section></div>}
     <footer className="site-footer"><span className="wordmark"><span className="sigil">✦</span>KINGDOM <b>167</b></span><span>ALL TIMES UTC <i>•</i> ONE SIGN-UP PER CYCLE</span><span>GOOD LUCK <b>✦</b></span></footer>
   </main>
 }
+
+
+
+
 
 
 
