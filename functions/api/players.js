@@ -1,6 +1,6 @@
 const KINGDOM_ID = 167
 const API_ROOT = 'https://api.mightpulse.com/v1'
-const REFRESH_MS = 60 * 60 * 1000
+const REFRESH_MS = 24 * 60 * 60 * 1000
 const CHUNK_SIZE = 6
 const REQUEST_GAP_MS = 1100
 
@@ -166,6 +166,7 @@ export async function onRequestGet(context) {
     },
   })
 }
+
 
 
 

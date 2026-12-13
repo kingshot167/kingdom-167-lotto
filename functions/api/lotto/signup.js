@@ -8,7 +8,7 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json() } catch { return json({ error: 'Invalid sign-up.' }, 400) }
   const cycle = Number(body.cycle)
   const governorId = typeof body.governorId === 'string' ? body.governorId.trim() : ''
-  if (!Number.isInteger(cycle) || !/^\\d{1,20}$/.test(governorId)) return json({ error: 'Choose a player from the Kingdom 167 directory.' }, 400)
+  if (!Number.isInteger(cycle) || !/^\d{1,20}$/.test(governorId)) return json({ error: 'Choose a player from the Kingdom 167 directory.' }, 400)
   if (cycle !== currentCycleIndex()) return json({ error: 'Sign-ups are only open for the current cycle. Refresh and try again.' }, 409)
   const player = await env.DB.prepare(`SELECT governor_id AS governorId, nick_name AS name, avatar_url AS avatarUrl,
     alliance_abbr AS alliance FROM kingdom_players WHERE governor_id = ? AND kingdom_id = ? AND active = 1`).bind(governorId, 167).first()
@@ -31,10 +31,11 @@ export async function onRequestDelete({ request, env }) {
   try { body = await request.json() } catch { return json({ error: 'Invalid removal request.' }, 400) }
   const cycle = Number(body.cycle)
   const governorId = typeof body.governorId === 'string' ? body.governorId.trim() : ''
-  if (!/^\\d{1,20}$/.test(governorId) || cycle !== currentCycleIndex()) return json({ error: 'Invalid sign-up removal.' }, 400)
+  if (!/^\d{1,20}$/.test(governorId) || cycle !== currentCycleIndex()) return json({ error: 'Invalid sign-up removal.' }, 400)
   const hasDrawn = await env.DB.prepare('SELECT 1 FROM player_lotto_picks WHERE cycle_index = ? LIMIT 1').bind(cycle + 1).first()
   if (hasDrawn) return json({ error: 'Sign-ups are closed because the next cycle has already been drawn.' }, 409)
   await env.DB.prepare('DELETE FROM player_cycle_signups WHERE cycle_index = ? AND governor_id = ?').bind(cycle, governorId).run()
   return json({ removed: governorId })
 }
+
 
