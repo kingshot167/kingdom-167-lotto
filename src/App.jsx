@@ -61,7 +61,7 @@ export default function App() {
         const data = await request('/api/players')
         if (!active) return
         setDirectory(data.directory)
-        if (data.directory.configured && (!data.directory.ready || data.directory.refreshing)) timer = setTimeout(pollDirectory, 5000)
+        if (data.directory.configured && (!data.directory.ready || data.directory.refreshing || data.directory.normalizing)) timer = setTimeout(pollDirectory, 5000)
       } catch (e) { if (active) setDirectory({ error: e.message }) }
     }
     pollDirectory()
@@ -79,7 +79,7 @@ export default function App() {
         if (!active) return
         setPlayerResults(data.players)
         setDirectory(data.directory)
-        if (data.directory.configured && (data.directory.refreshing || !data.directory.ready)) timer = setTimeout(search, 6000)
+        if (data.directory.configured && (data.directory.refreshing || !data.directory.ready || data.directory.normalizing)) timer = setTimeout(search, 6000)
       } catch (e) { if (active) setError(e.message) }
       finally { if (active) setSearching(false) }
     }
@@ -133,7 +133,7 @@ export default function App() {
     } catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
-  const directoryText = directory?.error || (!directory?.configured ? 'Add the MightPulse API key to Cloudflare as MIGHTPULSE_API_KEY to load player data.' : directory?.message || (directory?.refreshing ? `Loading Kingdom 167 player roster… ${directory.indexedAlliances || 0}/${directory.totalAlliances || '…'} alliances checked.` : directory?.ready && !directory.complete ? 'The directory may be incomplete because MightPulse did not return every alliance.' : directory?.ready ? `Roster refreshed ${new Date(directory.lastUpdated).toLocaleString()}.` : 'Starting the Kingdom 167 player directory…'))
+  const directoryText = directory?.error || (!directory?.configured ? 'Add the MightPulse API key to Cloudflare as MIGHTPULSE_API_KEY to load player data.' : directory?.message || (directory?.normalizing ? 'Preparing case-insensitive player search…' : directory?.refreshing ? `Loading Kingdom 167 player roster… ${directory.indexedAlliances || 0}/${directory.totalAlliances || '…'} alliances checked.` : directory?.ready && !directory.complete ? 'The directory may be incomplete because MightPulse did not return every alliance.' : directory?.ready ? `Roster refreshed ${new Date(directory.lastUpdated).toLocaleString()}.` : 'Starting the Kingdom 167 player directory…'))
 
   return <main className="site-shell">
     <header className="site-header"><a className="wordmark" href="#top"><span className="sigil">✦</span><span>KINGDOM <b>167</b></span></a><div className="header-meta"><span className="live-indicator"/>{cycle.current ? 'KINGDOM ACTIVITIES' : 'SIDE EVENTS'}<span className="header-rule"/>ALL TIMES UTC</div></header>
@@ -165,4 +165,5 @@ export default function App() {
     <footer className="site-footer"><span className="wordmark"><span className="sigil">✦</span>KINGDOM <b>167</b></span><span>ALL TIMES UTC <i>•</i> ONE SIGN-UP PER CYCLE</span><span>GOOD LUCK <b>✦</b></span></footer>
   </main>
 }
+
 
