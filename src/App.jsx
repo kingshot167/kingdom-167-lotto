@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import './styles.css'
 
-const ALLIANCES = ['TNW', 'ONE', 'RYL', 'JUS', 'ITA']
 const ROTATION = [
   { id: 'armament-1', name: 'Armament Competition', round: 1, startOffset: 0 },
   { id: 'officer-1', name: 'Officer Project', round: 1, startOffset: 2 },
@@ -28,6 +27,10 @@ async function request(path, options) {
   return data
 }
 function Panel({ children, className = '' }) { return <section className={`panel ${className}`}>{children}</section> }
+function Avatar({ person, className = '' }) {
+  const name = person.ign || person.name || '?'
+  return <span className={`player-avatar ${className}`}>{person.avatarUrl ? <img src={person.avatarUrl} alt="" loading="lazy"/> : <span>{name.slice(0, 1).toUpperCase()}</span>}</span>
+}
 
 export default function App() {
   const [now, setNow] = useState(Date.now())
@@ -37,8 +40,11 @@ export default function App() {
   const [history, setHistory] = useState([])
   const [draws, setDraws] = useState(null)
   const [currentDraws, setCurrentDraws] = useState(null)
-  const [ign, setIgn] = useState('')
-  const [alliance, setAlliance] = useState(ALLIANCES[0])
+  const [playerQuery, setPlayerQuery] = useState('')
+  const [playerResults, setPlayerResults] = useState([])
+  const [selectedPlayer, setSelectedPlayer] = useState(null)
+  const [directory, setDirectory] = useState(null)
+  const [searching, setSearching] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -47,6 +53,39 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer) }, [])
+  useEffect(() => {
+    let active = true
+    let timer
+    const pollDirectory = async () => {
+      try {
+        const data = await request('/api/players')
+        if (!active) return
+        setDirectory(data.directory)
+        if (data.directory.configured && (!data.directory.ready || data.directory.refreshing)) timer = setTimeout(pollDirectory, 5000)
+      } catch (e) { if (active) setDirectory({ error: e.message }) }
+    }
+    pollDirectory()
+    return () => { active = false; clearTimeout(timer) }
+  }, [])
+  useEffect(() => {
+    let active = true
+    let timer
+    const query = playerQuery.trim()
+    if (query.length < 2) { setPlayerResults([]); setSearching(false); return undefined }
+    setSearching(true)
+    const search = async () => {
+      try {
+        const data = await request(`/api/players?q=${encodeURIComponent(query)}`)
+        if (!active) return
+        setPlayerResults(data.players)
+        setDirectory(data.directory)
+        if (data.directory.configured && (data.directory.refreshing || !data.directory.ready)) timer = setTimeout(search, 6000)
+      } catch (e) { if (active) setError(e.message) }
+      finally { if (active) setSearching(false) }
+    }
+    const debounce = setTimeout(search, 250)
+    return () => { active = false; clearTimeout(debounce); clearTimeout(timer) }
+  }, [playerQuery])
   useEffect(() => {
     let active = true
     setLoaded(false)
@@ -61,28 +100,28 @@ export default function App() {
   const nextLabel = cycle.next ? `${cycle.next.name} ${cycle.next.round} — ${fmt(cycle.next.start)}` : 'Next cycle starts Monday 00:00 UTC'
   const canDraw = now >= cycle.events[3].end
   const nextSeq = targetCycle * 4
-  const lastSeq = (name) => {
-    const rows = history.filter((item) => item.ign.toLocaleLowerCase() === name.toLocaleLowerCase())
+  const lastSeq = (governorId) => {
+    const rows = history.filter((item) => item.governorId === governorId && item.seq < nextSeq)
     return rows.length ? Math.max(...rows.map((item) => item.seq)) : -99
   }
-  const onCooldown = signups.filter((person) => lastSeq(person.ign) > -99 && nextSeq - lastSeq(person.ign) <= 2).sort((a, b) => lastSeq(b.ign) - lastSeq(a.ign))
+  const onCooldown = signups.filter((person) => lastSeq(person.governorId) > -99 && nextSeq - lastSeq(person.governorId) <= 2).sort((a, b) => lastSeq(b.governorId) - lastSeq(a.governorId))
 
   async function signup(e) {
     e.preventDefault()
-    const name = ign.trim()
-    if (!name) return
+    if (!selectedPlayer) return
     setBusy(true); setError(''); setNotice('')
     try {
-      await request('/api/lotto/signup', { method: 'POST', body: JSON.stringify({ cycle: cycle.cycleIndex, ign: name, alliance }) })
-      setIgn(''); setNotice(`${name} is signed up for this cycle.`); setRefreshKey((key) => key + 1)
+      await request('/api/lotto/signup', { method: 'POST', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: selectedPlayer.governorId }) })
+      setNotice(`${selectedPlayer.name} is signed up for this cycle.`)
+      setSelectedPlayer(null); setPlayerQuery(''); setPlayerResults([]); setRefreshKey((key) => key + 1)
     } catch (e2) { setError(e2.message) }
     finally { setBusy(false) }
   }
-  async function remove(name) {
+  async function remove(person) {
     setBusy(true); setError('')
     try {
-      await request('/api/lotto/signup', { method: 'DELETE', body: JSON.stringify({ cycle: cycle.cycleIndex, ign: name }) })
-      setNotice(`${name} was removed from sign-ups.`); setRefreshKey((key) => key + 1)
+      await request('/api/lotto/signup', { method: 'DELETE', body: JSON.stringify({ cycle: cycle.cycleIndex, governorId: person.governorId }) })
+      setNotice(`${person.ign} was removed from sign-ups.`); setRefreshKey((key) => key + 1)
     } catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
@@ -94,6 +133,7 @@ export default function App() {
     } catch (e) { setError(e.message) }
     finally { setBusy(false) }
   }
+  const directoryText = directory?.error || (!directory?.configured ? 'Add the MightPulse API key to Cloudflare as MIGHTPULSE_API_KEY to load player data.' : directory?.message || (directory?.refreshing ? `Loading Kingdom 167 player roster… ${directory.indexedAlliances || 0}/${directory.totalAlliances || '…'} alliances checked.` : directory?.ready && !directory.complete ? 'The directory may be incomplete because MightPulse did not return every alliance.' : directory?.ready ? `Roster refreshed ${new Date(directory.lastUpdated).toLocaleString()}.` : 'Starting the Kingdom 167 player directory…'))
 
   return <main className="site-shell">
     <header className="site-header"><a className="wordmark" href="#top"><span className="sigil">✦</span><span>KINGDOM <b>167</b></span></a><div className="header-meta"><span className="live-indicator"/>{cycle.current ? 'KINGDOM ACTIVITIES' : 'SIDE EVENTS'}<span className="header-rule"/>ALL TIMES UTC</div></header>
@@ -106,17 +146,23 @@ export default function App() {
 
     <Panel className="rotation-panel"><div className="panel-heading"><div><p className="eyebrow">THE SCHEDULE</p><h2>Rotation <span>—</span> This Cycle</h2><p className="subline">Cycle starts {fmt(cycle.cycleStart)} <b>•</b> All times UTC 00:00 <b>•</b> Each event runs 2 days</p></div><span className="cycle-stamp">CYCLE {String(cycle.cycleIndex + 1).padStart(2, '0')}</span></div><div className="rotation-grid">{cycle.events.map((event, index) => { const live = cycle.current?.id === event.id; const past = now >= event.end; return <div key={event.id} className={`rotation-item ${live ? 'is-live' : ''}`}><span className="rotation-index">0{index + 1}</span><div><strong>{event.name} {event.round}</strong><small>{fmt(event.start)} → {fmt(event.end)}</small></div><span className={`event-state ${live ? 'live' : past ? 'done' : 'upcoming'}`}>{live ? '● LIVE' : past ? 'DONE' : 'UP NEXT'}</span></div>})}<div className="rotation-item gap-item"><span className="rotation-index">05</span><div><strong>Gap Week</strong><small>{fmt(cycle.cycleStart + 8 * DAY)} → {fmt(cycle.cycleStart + 14 * DAY)} <b>•</b> No events until next cycle</small></div><span className="event-state upcoming">REST</span></div></div></Panel>
 
-    <Panel className="signup-panel"><div className="panel-heading signup-heading"><div><p className="eyebrow">JOIN THIS CYCLE</p><h2>Sign Up</h2><p className="subline">One sign-up covers all events in this cycle — Armament Competition 1 &amp; 2 and Officer Project 1 &amp; 2.</p></div><div className="signup-count"><strong>{signups.length}</strong><span>REGISTERED</span></div></div><form className="signup-form" onSubmit={signup}><label className="sr-only" htmlFor="ign">In-game name</label><input id="ign" value={ign} onChange={(e) => setIgn(e.target.value)} placeholder="Your in-game name" maxLength={40} autoComplete="off"/><label className="sr-only" htmlFor="alliance">Alliance</label><select id="alliance" value={alliance} onChange={(e) => setAlliance(e.target.value)}>{ALLIANCES.map((tag) => <option key={tag}>{tag}</option>)}</select><button type="submit" className="gold-button" disabled={busy || !ign.trim()}>{busy ? 'Saving…' : 'Sign Up'} <span>↗</span></button></form><div className="roster-heading"><span>SIGNED UP</span><span>{loaded ? signups.length : '—'} {signups.length === 1 ? 'PERSON' : 'PEOPLE'}</span></div>{!loaded ? <div className="roster-empty">Loading this cycle’s sign-ups…</div> : signups.length === 0 ? <div className="roster-empty">No sign-ups yet. Be the first to join this cycle.</div> : <ul className="roster">{signups.map((person, index) => <li key={person.ign}><span className="roster-number">{String(index + 1).padStart(2, '0')}</span><strong>{person.ign}</strong><span className="alliance-tag">{person.alliance}</span><button type="button" onClick={() => remove(person.ign)} disabled={busy} aria-label={`Remove ${person.ign}`}>Remove <span>×</span></button></li>)}</ul>}</Panel>
+    <Panel className="signup-panel"><div className="panel-heading signup-heading"><div><p className="eyebrow">JOIN THIS CYCLE</p><h2>Sign Up</h2><p className="subline">Search the Kingdom 167 roster. Your sign-up is tied to your permanent governor ID.</p></div><div className="signup-count"><strong>{signups.length}</strong><span>REGISTERED</span></div></div>
+      <form className="signup-form player-search-form" onSubmit={signup}><label className="sr-only" htmlFor="player-search">Search Kingdom 167 players</label><input id="player-search" value={playerQuery} onChange={(e) => { setPlayerQuery(e.target.value); setSelectedPlayer(null) }} placeholder="Search player name or governor ID…" autoComplete="off"/><button type="submit" className="gold-button" disabled={busy || !selectedPlayer}>{busy ? 'Saving…' : 'Sign Up'} <span>↗</span></button></form>
+      {playerQuery.trim().length >= 2 && !selectedPlayer && <div className="player-results" role="listbox" aria-label="Player search results">{playerResults.map((player) => <button type="button" key={player.governorId} className="player-result" onClick={() => { setSelectedPlayer(player); setPlayerQuery(player.name); setPlayerResults([]) }}><Avatar person={player}/><span className="player-result-info"><strong>{player.name}</strong><small>ID {player.governorId}</small></span><span className="alliance-tag">{player.alliance || 'No alliance'}</span><span className="select-player">SELECT</span></button>)}{searching && <div className="search-status">Searching the Kingdom 167 roster…</div>}{!searching && !playerResults.length && <div className="search-status">No matching player found yet. {directory?.refreshing ? 'The roster is still loading.' : 'Check the spelling or governor ID.'}</div>}</div>}
+      {selectedPlayer && <div className="selected-player"><Avatar person={selectedPlayer}/><span className="selected-player-info"><strong>{selectedPlayer.name}</strong><small>Governor ID {selectedPlayer.governorId}</small></span><span className="alliance-tag">{selectedPlayer.alliance || 'No alliance'}</span><button type="button" onClick={() => { setSelectedPlayer(null); setPlayerQuery('') }} aria-label="Clear selected player">×</button></div>}
+      <div className={`directory-status ${directory?.complete ? 'directory-complete' : ''}`}><span className={`directory-dot ${directory?.refreshing ? 'directory-pulsing' : ''}`}/>{directoryText}</div>
+      <div className="roster-heading"><span>SIGNED UP</span><span>{loaded ? signups.length : '—'} {signups.length === 1 ? 'PERSON' : 'PEOPLE'}</span></div>{!loaded ? <div className="roster-empty">Loading this cycle’s sign-ups…</div> : signups.length === 0 ? <div className="roster-empty">No sign-ups yet. Search for a player to add them to this cycle.</div> : <ul className="roster">{signups.map((person, index) => <li key={person.governorId}><span className="roster-number">{String(index + 1).padStart(2, '0')}</span><Avatar person={person}/><span className="roster-player"><strong>{person.ign}</strong><small>ID {person.governorId}</small></span><span className="alliance-tag">{person.alliance}</span><button type="button" onClick={() => remove(person)} disabled={busy} aria-label={`Remove ${person.ign}`}>Remove <span>×</span></button></li>)}</ul>}</Panel>
 
-    <Panel className="lotto-panel"><div className="panel-heading"><div><p className="eyebrow">THE DRAW</p><h2>Lotto <span>—</span> Next Cycle</h2></div><div className="draw-seal"><span>✦</span><small>RANDOM<br/>DRAW</small></div></div><p className="lotto-description">At the end of Officer 2, randomly picks <strong>10 people for each of the 4 events</strong> in the next 2-week round. If picked for an event, you sit out the next <strong>2 events.</strong></p><p className="lotto-summary">Next draw: cycle starting <strong>{fmt(ANCHOR + targetCycle * CYCLE_DAYS * DAY)}</strong> <span>•</span> Pool: <strong>{signups.length} signed up</strong>{onCooldown.length > 0 && <> <span>•</span> <strong>{onCooldown.length} on cooldown</strong> for first event</>}</p>{onCooldown.length > 0 && <p className="cooldown-note">On cooldown for first event: {onCooldown.map((person) => `${person.ign} (${nextSeq - lastSeq(person.ign)} events ago`).join(' · ')}</p>}
+    <Panel className="lotto-panel"><div className="panel-heading"><div><p className="eyebrow">THE DRAW</p><h2>Lotto <span>—</span> Next Cycle</h2></div><div className="draw-seal"><span>✦</span><small>RANDOM<br/>DRAW</small></div></div><p className="lotto-description">At the end of Officer 2, randomly picks <strong>10 people for each of the 4 events</strong> in the next 2-week round. If picked for an event, you sit out the next <strong>2 events.</strong></p><p className="lotto-summary">Next draw: cycle starting <strong>{fmt(ANCHOR + targetCycle * CYCLE_DAYS * DAY)}</strong> <span>•</span> Pool: <strong>{signups.length} signed up</strong>{onCooldown.length > 0 && <> <span>•</span> <strong>{onCooldown.length} on cooldown</strong> for first event</>}</p>{onCooldown.length > 0 && <p className="cooldown-note">On cooldown for first event: {onCooldown.map((person) => `${person.ign} (${nextSeq - lastSeq(person.governorId)} events ago`).join(' · ')}</p>}
       {!canDraw && !draws && <div className="unlock-note"><span className="lock-icon">◷</span><span>Lotto unlocks at the end of Officer 2 — {fmt(cycle.events[3].end)}. Sign-ups stay open until then.</span><b>LOCKED</b></div>}
       {canDraw && !draws && <button className="gold-button draw-button" disabled={busy || signups.length === 0} onClick={draw}>{busy ? 'Drawing…' : 'Run Lotto for Next Cycle'} <span>✦</span></button>}
       {draws && !confirmRedraw && <div className="draw-actions"><span className="draw-time">DRAWN {new Date(draws.drawnAt).toLocaleString()}</span><button className="outline-button" disabled={busy} onClick={() => setConfirmRedraw(true)}>Re-draw <span>↻</span></button></div>}
       {draws && confirmRedraw && <div className="confirm-redraw"><span>Re-draw will replace this cycle’s picks. Sure?</span><button onClick={draw} disabled={busy}>Yes, re-draw</button><button className="cancel-button" onClick={() => setConfirmRedraw(false)}>Cancel</button></div>}
       {draws?.notes?.map((note) => <div className="draw-note" key={note}>{note}</div>)}
-      {draws && <div className="draw-grid">{draws.draws.map((draw, index) => <div className="draw-card" key={draw.eventId}><div className="draw-card-heading"><span className="rotation-index">0{index + 1}</span><strong>{draw.eventLabel}</strong><small>{draw.picks.length}/10</small></div>{draw.picks.length ? <ol>{draw.picks.map((person) => <li key={person.ign}><span>{person.ign}</span><small>{person.alliance}</small>{person.failsafe && <em>FAILSAFE</em>}</li>)}</ol> : <p className="draw-none">No names in pool</p>}</div>)}</div>}
+      {draws && <div className="draw-grid">{draws.draws.map((draw, index) => <div className="draw-card" key={draw.eventId}><div className="draw-card-heading"><span className="rotation-index">0{index + 1}</span><strong>{draw.eventLabel}</strong><small>{draw.picks.length}/10</small></div>{draw.picks.length ? <ol>{draw.picks.map((person) => <li key={person.governorId}><Avatar person={person}/><span>{person.ign}</span><small>{person.alliance}</small>{person.failsafe && <em>FAILSAFE</em>}</li>)}</ol> : <p className="draw-none">No names in pool</p>}</div>)}</div>}
       {currentDraws && <div className="previous-draw"><p className="eyebrow">PICKED FOR THIS CYCLE</p><div className="previous-grid">{currentDraws.draws.map((draw) => <div key={draw.eventId}><strong>{draw.eventLabel}</strong><span>{draw.picks.map((person) => person.ign).join(' · ') || '—'}</span></div>)}</div></div>}
     </Panel>
     <footer className="site-footer"><span className="wordmark"><span className="sigil">✦</span>KINGDOM <b>167</b></span><span>ALL TIMES UTC <i>•</i> ONE SIGN-UP PER CYCLE</span><span>GOOD LUCK <b>✦</b></span></footer>
   </main>
 }
+
