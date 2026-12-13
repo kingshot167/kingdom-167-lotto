@@ -29,7 +29,13 @@ async function request(path, options) {
 function Panel({ children, className = '' }) { return <section className={`panel ${className}`}>{children}</section> }
 function Avatar({ person, className = '' }) {
   const name = person.ign || person.name || '?'
-  return <span className={`player-avatar ${className}`}>{person.avatarUrl ? <img src={person.avatarUrl} alt="" loading="lazy"/> : <span>{name.slice(0, 1).toUpperCase()}</span>}</span>
+  const [imageFailed, setImageFailed] = useState(false)
+  useEffect(() => { setImageFailed(false) }, [person.avatarUrl])
+  return <span className={`player-avatar ${className}`}>
+    {person.avatarUrl && !imageFailed
+      ? <img src={person.avatarUrl} alt="" loading="lazy" onError={() => setImageFailed(true)}/>
+      : <span>{name.slice(0, 1).toUpperCase()}</span>}
+  </span>
 }
 
 export default function App() {
@@ -165,6 +171,7 @@ export default function App() {
     <footer className="site-footer"><span className="wordmark"><span className="sigil">✦</span>KINGDOM <b>167</b></span><span>ALL TIMES UTC <i>•</i> ONE SIGN-UP PER CYCLE</span><span>GOOD LUCK <b>✦</b></span></footer>
   </main>
 }
+
 
 
 
